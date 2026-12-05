@@ -1,6 +1,6 @@
 use problem::{solve_main, Problem};
 
-use std::{collections::HashMap, cmp};
+use std::cmp;
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum Instruction {
@@ -34,64 +34,28 @@ struct Barcode {
 }
 
 impl Barcode {
-    // Using this instead of impl FromStr in case part two cares about leading and trailing ? marks, and different parsing would be required
-    pub fn from_string(s: &str) -> Self {
-        // Oh yeah we are writing some garbage
-        // We want to make sure that something like `r???b?????v` becomes `r?b?v`, just a single replace here would result in `r??b???v`
-        //let shortened = s.replace("??", "?").replace("??", "?").replace("??", "?").replace("??", "?").replace("??", "?").replace("??", "?");
-
+    pub fn from_string_v1(s: &str) -> Self {
         let instructions: Vec<Instruction> = s.chars().map(|c| Instruction::from(c)).collect();
         Self{ instructions }
     }
 
-    fn slice_contains_illegible(s: &Vec<Instruction>) -> Option<usize> {
-        for (index, val) in s.iter().enumerate() {
-            if *val == Instruction::Unknown {
-                return Some(index)
+    pub fn from_string_v2(input: &Vec<String>) -> Self {
+        let mut instructions: Vec<Instruction> = Vec::new();
+
+        for line in input {
+            for c in line.chars() {
+                instructions.push(Instruction::from(c));
             }
         }
-        None
-    }
 
-    fn explode_instruction(iterations: &mut Vec<Vec<Instruction>>, instructions: Vec<Instruction>) {
-        if let Some(illegible_index) = Self::slice_contains_illegible(&instructions) {
-            // We have a wildcard instruction, so generate 1 new instruction set for each possible value it could have
-            let mut red = instructions.clone();
-            red[illegible_index] = Instruction::Red;
-            Self::explode_instruction(iterations, red);
-
-            let mut orange = instructions.clone();
-            orange[illegible_index] = Instruction::Orange;
-            Self::explode_instruction(iterations, orange);
-
-            let mut yellow = instructions.clone();
-            yellow[illegible_index] = Instruction::Yellow;
-            Self::explode_instruction(iterations, yellow);
-
-            let mut green = instructions.clone();
-            green[illegible_index] = Instruction::Green;
-            Self::explode_instruction(iterations, green);
-
-            let mut blue = instructions.clone();
-            blue[illegible_index] = Instruction::Blue;
-            Self::explode_instruction(iterations, blue);
-
-            let mut violet = instructions.clone();
-            violet[illegible_index] = Instruction::Violet;
-            Self::explode_instruction(iterations, violet);
-        }
-        else {
-            iterations.push(instructions);
-        }
+        Self{ instructions }
     }
 
     fn slice_fits_pattern(&self, start: usize, end: usize) -> bool {
         let slice = &self.instructions[start..end];
-        let owned_slice: Vec<Instruction> = slice.iter().map(|i| i.clone()).collect();
+        let mut owned_slice: Vec<Instruction> = slice.iter().map(|i| i.clone()).collect();
         let slice_len = slice.len();
 
-        let mut slice_iterations: Vec<Vec<Instruction>> = Vec::new();
-        Self::explode_instruction(&mut slice_iterations, owned_slice);
         // `r?b?v`
         //   rrb?v
         //     rrbrv
@@ -111,28 +75,27 @@ impl Barcode {
         //   rvb?v
         //     ...
 
-        'outer: for instruction_iteration in slice_iterations {
-            let mut segment_index = 0;
-            'inner: loop {
-                for subsection_index in 0..slice_len {
-                    let slice_instruction = &instruction_iteration[subsection_index];
+        let mut segment_index = 0;
+        'outer: loop {
+            for subsection_index in 0..slice_len {
+                let slice_instruction = &owned_slice[subsection_index];
 
-                    match self.instructions.get(segment_index + subsection_index) {
-                        Some(compare_to) => {
-                            // TODO: Have to account for slice_instruction being ? here, if it's in the slice then we need to loop with all possible iterations of the slice i think
-                            if compare_to != &Instruction::Unknown && *slice_instruction != *compare_to {
-                                continue 'outer
-                            }
-                        },
-                        None => break 'inner
-                    }
+                match self.instructions.get(segment_index + subsection_index) {
+                    Some(compare_to) => {
+
+                        if slice_instruction == &Instruction::Unknown {
+                            owned_slice[subsection_index] = *compare_to;
+                        }
+                        else if compare_to != &Instruction::Unknown && *slice_instruction != *compare_to {
+                            return false
+                        }
+                    },
+                    None => break 'outer
                 }
-                segment_index += slice_len;
             }
-            return true
+            segment_index += slice_len;
         }
-
-        false
+        return true
     }
 
     pub fn get_instruction_min(&self) -> usize {
@@ -143,18 +106,9 @@ impl Barcode {
 
         let mut shortest_answer: usize = self.instructions.len();
 
-        // For each instruction in the barcode
-        for (index, _instruction) in self.instructions.iter().enumerate() {
-            if index + 1 >= self.instructions.len() {
-                break
-            }
-
-            // Get increasingly larger slices of the barcode, and try to see if the current slice is a patten that matches the entire thing
-            for slice_end in (index + 1)..self.instructions.len() {
-                if self.slice_fits_pattern(index, slice_end) {
-                    let slice_length = slice_end - index;
-                    shortest_answer = cmp::min(shortest_answer, slice_length);
-                }
+        for slice_end in 1..self.instructions.len() {
+            if self.slice_fits_pattern(0, slice_end) {
+                shortest_answer = cmp::min(shortest_answer, slice_end);
             }
         }
 
@@ -170,14 +124,15 @@ impl Problem for Day4 {
     type PartTwo = usize;
 
     fn solve_part_one(input: &Self::Input) -> Self::PartOne {
-        let all_barcodes: Vec<Barcode> = input.iter().map(|line| Barcode::from_string(line)).collect();
+        let all_barcodes: Vec<Barcode> = input.iter().map(|line| Barcode::from_string_v1(line)).collect();
         let mut res = 0;
         all_barcodes.iter().for_each(|b| res += b.get_instruction_min());
         res
     }
 
     fn solve_part_two(input: &Self::Input) -> Self::PartTwo {
-        0
+        let barcode = Barcode::from_string_v2(input);
+        barcode.get_instruction_min()
     }
 }
 
